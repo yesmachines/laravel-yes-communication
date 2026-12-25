@@ -5,6 +5,7 @@ namespace YesCommunication\Communication\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use YesCommunication\Communication\Models\CommunicationMessage;
 use YesCommunication\Communication\Models\CommunicationNotification;
 use YesCommunication\Communication\Models\CommunicationThread;
@@ -91,16 +92,31 @@ class ThreadMessageController extends Controller
         ]);
 
         if (!empty($validated['parent_id']) && $thread->created_by && $thread->created_by !== $senderId) {
-        
-            CommunicationNotification::create([
-                'user_id' => $thread->created_by,
-                'message_id' => $message->id,
-                'notification_type' => config('communication.default_notification_type', 'reply'),
-                'is_read' => false,
-            ]);           
-            
-        }
 
+            if($count > 0){
+                $thread->messages()->get()->each(function (CommunicationMessage $msg) use ($senderId, $message) {
+                    if ($msg->sender_id && $msg->sender_id !== $senderId && $msg->id !== $message->id) {
+                        CommunicationNotification::create([
+                            'user_id' => $msg->sender_id,
+                            'message_id' => $message->id,
+                            'notification_type' => config('communication.default_notification_type', 'reply'),
+                            'is_read' => false,
+                        ]);
+                    }
+                });  
+            }else{
+                if($thread->entity_id && $thread->entity_type == 'order'){
+                    DB::table('order_approvals')->where('order_id', $thread->entity_id)->get()->each(function ($approval) use ($message) {
+                        CommunicationNotification::create([
+                            'user_id' => $approval->user_email,
+                            'message_id' => $message->id,
+                            'notification_type' => config('communication.default_notification_type', 'reply'),
+                            'is_read' => false,
+                        ]);
+                    });
+                }
+            }
+        }
         $message->load(['sender', 'replies.sender']);
 
         return response()->json([
